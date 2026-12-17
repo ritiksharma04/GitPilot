@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import subprocess
 from pathlib import Path
 
 _REPO_SLUG_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -180,3 +181,20 @@ def redact_secrets(text: str, secrets: list[str]) -> str:
         if secret and len(secret) >= 6:
             result = result.replace(secret, "[REDACTED]")
     return result
+
+
+def get_current_branch(repo_dir: Path) -> str | None:
+    """Return the active Git branch name, or None if not a Git repo / unborn HEAD."""
+    if not (repo_dir / ".git").exists():
+        return None
+    proc = subprocess.run(
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+        cwd=repo_dir,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        shell=False,
+        check=False,
+    )
+    branch = proc.stdout.strip()
+    return branch if proc.returncode == 0 and branch and branch != "HEAD" else None

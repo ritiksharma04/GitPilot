@@ -11,6 +11,7 @@ from gitpilot.config import Settings
 from gitpilot.security import (
     IGNORED_DIRS,
     SecurityError,
+    get_current_branch,
     resolve_file_path,
     resolve_repo_path,
     truncate_text,
@@ -35,12 +36,12 @@ def _get_git_status_summary(repo_dir: Path) -> dict[str, Any]:
     if not (repo_dir / ".git").exists():
         return {"is_git_repo": False, "branch": None, "dirty": False, "changed_files": 0}
 
-    rc_branch, branch = _run_git(repo_dir, ["rev-parse", "--abbrev-ref", "HEAD"])
+    branch = get_current_branch(repo_dir)
     rc_status, status_out = _run_git(repo_dir, ["status", "--porcelain"])
     changed = [line for line in status_out.splitlines() if line.strip()] if rc_status == 0 else []
     return {
         "is_git_repo": True,
-        "branch": branch if rc_branch == 0 else "unknown",
+        "branch": branch or "unknown",
         "dirty": len(changed) > 0,
         "changed_files": len(changed),
     }

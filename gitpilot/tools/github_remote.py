@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import subprocess
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -12,6 +13,7 @@ from gitpilot.config import Settings
 from gitpilot.security import (
     PROTECTED_BRANCHES,
     SecurityError,
+    get_current_branch,
     redact_secrets,
     resolve_repo_path,
     truncate_text,
@@ -28,6 +30,19 @@ def _resolve_slug(repo_slug: str, settings: Settings) -> str:
     if not candidate:
         raise ValueError("Repository slug is required (e.g. 'owner/gitpilot-sandbox').")
     return validate_repo_slug(candidate)
+
+
+def _safe_tool(settings: Settings) -> Callable[[Callable[..., dict[str, Any]]], Callable[..., dict[str, Any]]]:
+    """Return {"error": ...} instead of raising so the ADK agent can recover gracefully."""
+    def decorator(fn: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+        @functools.wraps(fn)
+        def wrapper(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            try:
+                return fn(*args, **kwargs)
+            except (SecurityError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+                return {"error": redact_secrets(str(exc), [settings.github_token])}
+        return wrapper
+    return decorator
 
 
 def _github_request(
@@ -64,7 +79,9 @@ def _github_request(
 
 def build_github_read_tools(settings: Settings) -> list[Any]:
     """Build read-only GitHub inspection tools."""
+    guard = _safe_tool(settings)
 
+    @guard
     def github_get_repo_info(repo_slug: str = "") -> dict[str, Any]:
         """Get metadata for a GitHub repository ('owner/repo')."""
         slug = _resolve_slug(repo_slug, settings)
@@ -78,6 +95,7 @@ def build_github_read_tools(settings: Settings) -> list[Any]:
             "html_url": data.get("html_url"),
         }
 
+    @guard
     def github_list_issues(
         repo_slug: str = "", state: str = "open", limit: int = 15
     ) -> dict[str, Any]:
@@ -103,6 +121,7 @@ def build_github_read_tools(settings: Settings) -> list[Any]:
         ]
         return {"repo": slug, "count": len(issues), "issues": issues}
 
+    @guard
     def github_list_pull_requests(
         repo_slug: str = "", state: str = "open", limit: int = 15
     ) -> dict[str, Any]:
@@ -128,6 +147,7 @@ def build_github_read_tools(settings: Settings) -> list[Any]:
         ]
         return {"repo": slug, "count": len(prs), "pull_requests": prs}
 
+    @guard
     def github_get_pr_diff(repo_slug: str = "", pr_number: int = 1) -> dict[str, Any]:
         """Get changed files and truncated patches for a GitHub pull request."""
         slug = _resolve_slug(repo_slug, settings)
@@ -157,22 +177,16 @@ def build_github_read_tools(settings: Settings) -> list[Any]:
 
 
 def build_github_write_tools(settings: Settings) -> list[Any]:
-    """Build guarded GitHub write tools (feature-branch push & PR creation only)."""
+    """Build guarded GitHub write tools (feature-branch push, PR creation, and repo clone)."""
+    guard = _safe_tool(settings)
 
+    @guard
     def push_feature_branch(repo_path: str, remote: str = "origin") -> dict[str, Any]:
         """Push the current local feature branch to remote (never main/master)."""
         repo_dir = resolve_repo_path(repo_path, settings.allowed_workspaces)
-        branch_proc = subprocess.run(
-            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
-            cwd=repo_dir,
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        branch = branch_proc.stdout.strip()
-        if branch_proc.returncode != 0 or not branch or branch == "HEAD":
-            raise SecurityError("Cannot push from detached or unborn HEAD.")
+        branch = get_current_branch(repo_dir)
+        if not branch:
+            raise SecurityError("Cannot push from detached, unborn, or non-git directory.")
         validate_branch_name(branch)
 
         safe_remote = (remote or "origin").strip()
@@ -197,6 +211,7 @@ def build_github_write_tools(settings: Settings) -> list[Any]:
             "output": truncate_text(out, settings.max_output_chars),
         }
 
+    @guard
     def github_create_pull_request(
         repo_slug: str,
         title: str,
@@ -232,6 +247,7 @@ def build_github_write_tools(settings: Settings) -> list[Any]:
             "html_url": pr.get("html_url"),
         }
 
+    @guard
     def github_clone_repo(repo_slug: str = "", target_dir_name: str = "") -> dict[str, Any]:
         """Clone a GitHub repository ('owner/repo') into the primary allowed workspace."""
         slug = _resolve_slug(repo_slug, settings)

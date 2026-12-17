@@ -254,6 +254,9 @@
       border-left: 2px solid var(--border);
       color: var(--muted);
     }
+    .md table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13.5px; }
+    .md th, .md td { border: 1px solid var(--border-soft); padding: 7px 10px; text-align: left; }
+    .md th { background: var(--card); font-weight: 600; }
 
     .turn-meta {
       font-family: var(--mono);
@@ -482,11 +485,27 @@
         if (inOl) { html += "</ol>"; inOl = false; }
       };
 
-      for (const rawLine of lines) {
-        const line = rawLine.trimEnd();
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trimEnd();
         const cbMatch = line.match(/^@@CODEBLOCK_(\d+)@@$/);
         if (cbMatch) { closeLists(); html += blocks[Number(cbMatch[1])]; continue; }
         if (!line.trim()) { closeLists(); continue; }
+
+        if (line.trim().startsWith("|") && i + 1 < lines.length && /^\s*\|[\s:-]+\|/.test(lines[i + 1])) {
+          closeLists();
+          const splitRow = (r) => r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(c => c.trim());
+          const headers = splitRow(line);
+          html += "<table><thead><tr>" + headers.map(h => `<th>${inline(h)}</th>`).join("") + "</tr></thead><tbody>";
+          i += 2;
+          while (i < lines.length && lines[i].trim().startsWith("|")) {
+            const cells = splitRow(lines[i]);
+            html += "<tr>" + cells.map(c => `<td>${inline(c)}</td>`).join("") + "</tr>";
+            i++;
+          }
+          i--;
+          html += "</tbody></table>";
+          continue;
+        }
 
         const h = line.match(/^(#{1,4})\s+(.*)$/);
         if (h) { closeLists(); html += `<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`; continue; }

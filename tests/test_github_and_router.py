@@ -48,12 +48,12 @@ class TestGitHubAndRouter(unittest.TestCase):
         read_tools = {fn.__name__: fn for fn in build_github_read_tools(self.settings)}
         write_tools = {fn.__name__: fn for fn in build_github_write_tools(self.settings)}
 
-        with self.assertRaises(SecurityError):
-            write_tools["github_create_pull_request"](
-                "ritiksharma04/gitpilot-sandbox", "Bad PR", "body", "main"
-            )
-        with self.assertRaises(SecurityError):
-            write_tools["github_clone_repo"]("ritiksharma04/gitpilot-sandbox", "../escape")
+        blocked_pr = write_tools["github_create_pull_request"](
+            "ritiksharma04/gitpilot-sandbox", "Bad PR", "body", "main"
+        )
+        self.assertIn("error", blocked_pr)
+        blocked_clone = write_tools["github_clone_repo"]("ritiksharma04/gitpilot-sandbox", "../escape")
+        self.assertIn("error", blocked_clone)
 
         fake_clone_proc = MagicMock(returncode=0, stdout="Cloning into 'gitpilot-sandbox'...", stderr="")
         with patch("gitpilot.tools.github_remote.subprocess.run", return_value=fake_clone_proc) as mock_run:
@@ -80,6 +80,45 @@ class TestGitHubAndRouter(unittest.TestCase):
         self.assertEqual(parse_model_spec("gemini-3.5-flash-lite"), ("gemini", "gemini-3.5-flash-lite"))
         self.assertIsInstance(build_adk_model("groq:llama-3.3-70b-versatile", self.settings), OpenAICompatibleLlm)
         self.assertIsInstance(build_adk_model("ollama:qwen2.5-coder:7b", self.settings), OpenAICompatibleLlm)
+
+    def test_openai_compatible_llm_tool_call_translation(self) -> None:
+        from google.adk.models import LlmRequest
+        from google.genai import types
+
+        llm = build_adk_model("groq:llama-3.3-70b-versatile", self.settings)
+        req = LlmRequest(
+            model="llama-3.3-70b-versatile",
+            contents=[types.Content(role="user", parts=[types.Part(text="List projects")])],
+        )
+
+        fake_resp = MagicMock(status_code=200)
+        fake_resp.json.return_value = {
+            "choices": [{
+                "message": {
+                    "content": "Checking...",
+                    "tool_calls": [{
+                        "id": "call_1",
+                        "function": {"name": "list_local_projects", "arguments": "{}"},
+                    }],
+                }
+            }]
+        }
+
+        async def _fake_post(*_args, **_kwargs):
+            return fake_resp
+
+        fake_client = MagicMock()
+        fake_client.__aenter__.return_value.post = _fake_post
+
+        async def _collect():
+            with patch("gitpilot.llm_router.httpx.AsyncClient", return_value=fake_client):
+                return [r async for r in llm.generate_content_async(req)]
+
+        responses = asyncio.run(_collect())
+        self.assertEqual(len(responses), 1)
+        parts = responses[0].content.parts
+        self.assertEqual(parts[0].text, "Checking...")
+        self.assertEqual(parts[1].function_call.name, "list_local_projects")
 
     def test_agent_model_hopping_on_429(self) -> None:
         agent = GitPilotAgent(self.settings)

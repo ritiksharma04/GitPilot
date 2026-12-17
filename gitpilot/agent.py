@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import AsyncGenerator
@@ -44,13 +45,6 @@ class RateLimitExhaustedError(RuntimeError):
     """Raised when all configured models/providers are rate-limited or unavailable."""
 
 
-def is_rate_limit_error(exc: BaseException) -> bool:
-    """Detect HTTP 429 / RESOURCE_EXHAUSTED quota errors."""
-    text = str(exc).lower()
-    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
-    return code == 429 or "429" in text or "resource_exhausted" in text or "rate limit" in text
-
-
 @dataclass
 class AgentResult:
     """Structured result from one GitPilot agent turn."""
@@ -72,6 +66,7 @@ class GitPilotAgent:
         self.session_service = InMemorySessionService()
         self.app_name = "gitpilot"
         self._created_sessions: set[str] = set()
+        self._session_lock = asyncio.Lock()
 
     def _apply_overrides(self, overrides: dict[str, Any] | None) -> Settings:
         if not overrides:
@@ -130,13 +125,16 @@ class GitPilotAgent:
 
     async def _ensure_session(self, user_id: str, session_id: str) -> None:
         key = f"{user_id}:{session_id}"
-        if key not in self._created_sessions:
-            await self.session_service.create_session(
-                app_name=self.app_name,
-                user_id=user_id,
-                session_id=session_id,
-            )
-            self._created_sessions.add(key)
+        if key in self._created_sessions:
+            return
+        async with self._session_lock:
+            if key not in self._created_sessions:
+                await self.session_service.create_session(
+                    app_name=self.app_name,
+                    user_id=user_id,
+                    session_id=session_id,
+                )
+                self._created_sessions.add(key)
 
     async def chat_stream(
         self,

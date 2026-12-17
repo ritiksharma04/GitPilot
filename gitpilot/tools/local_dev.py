@@ -11,28 +11,13 @@ from gitpilot.config import Settings
 from gitpilot.security import (
     PROTECTED_BRANCHES,
     SecurityError,
+    get_current_branch,
     parse_allowlisted_command,
     resolve_file_path,
     resolve_repo_path,
     truncate_text,
     validate_branch_name,
 )
-
-
-def _current_branch(repo_dir: Path) -> str | None:
-    if not (repo_dir / ".git").exists():
-        return None
-    proc = subprocess.run(
-        ["git", "rev-parse", "--abbrev-ref", "HEAD"],
-        cwd=repo_dir,
-        capture_output=True,
-        text=True,
-        timeout=10,
-        shell=False,
-    )
-    if proc.returncode != 0:
-        return None
-    return proc.stdout.strip()
 
 
 def build_dev_tools(settings: Settings) -> list[Any]:
@@ -75,7 +60,7 @@ def build_dev_tools(settings: Settings) -> list[Any]:
         """Create or update a file in a local repo. Blocked on protected branches (main/master)."""
         try:
             repo_dir = resolve_repo_path(repo_path, settings.allowed_workspaces)
-            branch = _current_branch(repo_dir)
+            branch = get_current_branch(repo_dir)
             is_git = (repo_dir / ".git").exists()
             if is_git and (branch is None or branch.lower() in PROTECTED_BRANCHES):
                 return {
@@ -147,7 +132,7 @@ def build_dev_tools(settings: Settings) -> list[Any]:
         if not (repo_dir / ".git").exists():
             return {"error": f"'{repo_dir.name}' is not a git repository."}
 
-        branch = _current_branch(repo_dir)
+        branch = get_current_branch(repo_dir)
         if branch is None or branch.lower() in PROTECTED_BRANCHES:
             return {
                 "error": (
