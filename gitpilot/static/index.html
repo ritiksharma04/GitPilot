@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GitPilot — Autonomous Repo &amp; PR Harness</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --surface: #12151e;
+      --surface-2: #181c28;
+      --border: #232838;
+      --border-soft: rgba(255, 255, 255, 0.06);
+      --text: #e8ecf4;
+      --muted: #8a94a6;
+      --accent: #60a5fa;
+      --accent-soft: rgba(96, 165, 250, 0.12);
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --purple: #c084fc;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); }
+    body {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Collapsible Left Rail */
+    aside {
+      width: 288px;
+      flex-shrink: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      transition: margin-left 0.2s ease, opacity 0.2s ease;
+    }
+    body.rail-collapsed aside { margin-left: -288px; opacity: 0; pointer-events: none; }
+    .rail-head {
+      padding: 16px 16px 12px;
+      border-bottom: 1px solid var(--border-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand { display: flex; align-items: center; gap: 9px; font-weight: 650; font-size: 15px; letter-spacing: -0.01em; }
+    .brand-dot {
+      width: 9px; height: 9px; border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px rgba(52, 211, 153, 0.6);
+    }
+    .rail-body { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 18px; }
+    .section-label {
+      font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em;
+      color: var(--muted); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .icon-btn {
+      background: transparent; border: 1px solid var(--border); color: var(--muted);
+      border-radius: 6px; padding: 4px 8px; font-size: 11px; cursor: pointer;
+    }
+    .icon-btn:hover { color: var(--text); border-color: var(--accent); }
+    .repo-card {
+      background: var(--bg); border: 1px solid var(--border-soft); border-radius: 8px;
+      padding: 9px 11px; margin-bottom: 6px; cursor: pointer; transition: border-color 0.15s, transform 0.1s;
+    }
+    .repo-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .repo-name { font-size: 13px; font-weight: 600; }
+    .repo-meta { font-size: 11px; color: var(--muted); margin-top: 3px; display: flex; gap: 8px; }
+    .clean { color: var(--green); }
+    .dirty { color: var(--amber); }
+
+    /* Main Workspace */
+    .stage { flex: 1; display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+
+    /* Telemetry HUD Header */
+    header.hud {
+      height: 52px;
+      padding: 0 20px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(18, 21, 30, 0.85);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+    }
+    .hud-left, .hud-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      color: var(--muted); font-size: 11.5px;
+    }
+    .pill strong { color: var(--text); font-weight: 550; }
+    .pill.clickable { cursor: pointer; }
+    .pill.clickable:hover { border-color: var(--accent); color: var(--text); }
+    .pill.ok { border-color: rgba(52, 211, 153, 0.3); color: var(--green); background: rgba(52, 211, 153, 0.08); }
+    .pill.hop { border-color: rgba(251, 191, 36, 0.35); color: var(--amber); background: rgba(251, 191, 36, 0.08); }
+
+    /* Centered LearnHarness-Style Reading Stream */
+    .stream-wrap { flex: 1; overflow-y: auto; padding: 28px 20px 16px; }
+    .stream {
+      max-width: 780px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .welcome {
+      padding: 22px 24px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .welcome h2 { margin: 0 0 6px; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+    .welcome p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.55; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .chip {
+      font-size: 12px; padding: 6px 11px; border-radius: 999px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      color: var(--text); cursor: pointer; transition: border-color 0.15s;
+    }
+    .chip:hover { border-color: var(--accent); background: var(--accent-soft); }
+
+    .turn-user {
+      align-self: flex-end;
+      max-width: 82%;
+      background: #1a2c4e;
+      border: 1px solid rgba(96, 165, 250, 0.35);
+      padding: 11px 15px;
+      border-radius: 12px 12px 4px 12px;
+      font-size: 14px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+    }
+    .turn-assistant {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .reply-body {
+      font-size: 14.5px;
+      line-height: 1.65;
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .turn-footer {
+      display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+      font-size: 11px; color: var(--muted); border-top: 1px solid var(--border-soft); padding-top: 8px;
+    }
+
+    /* Animated Live Execution Log */
+    .exec-log {
+      background: var(--bg);
+      border: 1px solid var(--border-soft);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .exec-head {
+      display: flex; align-items: center; justify-content: space-between;
+      color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
+    }
+    .log-line {
+      display: flex; align-items: flex-start; gap: 8px;
+      font-family: var(--mono); font-size: 11.5px; line-height: 1.45;
+      animation: fadeSlide 0.18s ease-out;
+    }
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .pulse {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+      margin-top: 5px; flex-shrink: 0;
+      animation: pulseAnim 1.1s infinite ease-in-out;
+    }
+    @keyframes pulseAnim {
+      0%, 100% { opacity: 0.35; transform: scale(0.9); }
+      50% { opacity: 1; transform: scale(1.15); }
+    }
+    .tag-agent { color: var(--purple); font-weight: 600; }
+    .tag-tool { color: var(--accent); }
+    .tag-ok { color: var(--green); }
+    .tag-hop { color: var(--amber); }
+    .tag-err { color: var(--red); }
+
+    /* Proximity Reply Composer */
+    .composer-wrap {
+      padding: 10px 20px 20px;
+      background: linear-gradient(to top, var(--bg) 80%, transparent);
+    }
+    .composer {
+      max-width: 780px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+    }
+    .composer:focus-within { border-color: var(--accent); }
+    .composer textarea {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 14px;
+      line-height: 1.5;
+      resize: none;
+      min-height: 24px;
+      max-height: 160px;
+      outline: none;
+    }
+    .send-btn {
+      background: var(--accent); color: #08101e; border: none; border-radius: 8px;
+      padding: 8px 14px; font-weight: 600; font-size: 13px; cursor: pointer; flex-shrink: 0;
+    }
+    .send-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* Account & Model Settings Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65);
+      display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 520px; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 14px; padding: 20px;
+      display: flex; flex-direction: column; gap: 14px; max-height: 90vh; overflow-y: auto;
+    }
+    .modal h3 { margin: 0; font-size: 16px; }
+    .modal p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 12px; color: var(--muted); font-weight: 500; }
+    .field input, .field select {
+      background: var(--bg); border: 1px solid var(--border); color: var(--text);
+      border-radius: 8px; padding: 8px 10px; font-size: 13px; font-family: inherit;
+    }
+    .modal-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 4px; }
+    .btn-ghost {
+      background: transparent; border: 1px solid var(--border); color: var(--muted);
+      border-radius: 8px; padding: 8px 12px; font-size: 12.5px; cursor: pointer;
+    }
+    .btn-ghost:hover { color: var(--text); border-color: var(--text); }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="rail-head">
+      <div class="brand"><span class="brand-dot"></span> GitPilot</div>
+      <button class="icon-btn" onclick="refreshSidebar()">Refresh</button>
+    </div>
+    <div class="rail-body">
+      <div>
+        <div class="section-label"><span>Local Workspaces</span><span id="proj-count">0</span></div>
+        <div id="projects-list">Loading...</div>
+      </div>
+      <div>
+        <div class="section-label"><span>Recent Runs</span><span id="run-count">0</span></div>
+        <div id="history-list">Loading...</div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="stage">
+    <header class="hud">
+      <div class="hud-left">
+        <button class="icon-btn" onclick="document.body.classList.toggle('rail-collapsed')">Sidebar</button>
+        <span class="pill clickable" onclick="openModal()" title="Configure LLM & fallback chain">
+          Model: <strong id="hud-model">...</strong>
+        </span>
+        <span class="pill" id="hud-telemetry">0 hops · 0ms</span>
+      </div>
+      <div class="hud-right">
+        <span class="pill" id="hud-github">GitHub: checking...</span>
+        <button class="icon-btn" onclick="openModal()">Connect Account</button>
+      </div>
+    </header>
+
+    <div class="stream-wrap" id="stream-wrap">
+      <div class="stream" id="stream">
+        <div class="welcome">
+          <h2>GitPilot Multi-Agent Harness</h2>
+          <p>
+            Focused repo inspection, safe feature-branch edits, automated tests, and Stage 5 GitHub PRs—with
+            automatic model hopping on rate limits and bring-your-own-account support.
+          </p>
+          <div class="chips">
+            <button class="chip" onclick="usePrompt('List my local projects and summarize their status')">List local projects</button>
+            <button class="chip" onclick="usePrompt('Check open issues and PRs in ritiksharma04/gitpilot-sandbox')">Inspect gitpilot-sandbox</button>
+            <button class="chip" onclick="usePrompt('Inspect GitPilot and run its unit tests')">Run GitPilot tests</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="composer-wrap">
+      <form class="composer" id="chat-form">
+        <textarea id="prompt-input" rows="1" placeholder="Ask GitPilot to inspect a repo, fix a bug on a feature branch, or open a PR..."></textarea>
+        <button class="send-btn" id="send-btn" type="submit">Run</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- BYOK / Account & Model Hopping Settings Modal -->
+  <div class="modal-backdrop" id="settings-modal">
+    <div class="modal">
+      <h3>Account &amp; Model Router Settings</h3>
+      <p>
+        Bring your own keys to run GitPilot with your own accounts. Keys stay in your browser's
+        <code>localStorage</code> and are sent only with your active session—never saved to disk.
+      </p>
+      <div class="field">
+        <label>Primary Model</label>
+        <select id="cfg-model">
+          <option value="">Use server default (.env)</option>
+          <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option>
+          <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
+          <option value="groq:llama-3.3-70b-versatile">Groq · Llama 3.3 70B</option>
+          <option value="openai:gpt-4o-mini">OpenAI · GPT-4o Mini</option>
+          <option value="ollama:qwen2.5-coder:7b">Ollama · qwen2.5-coder:7b (Local)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Fallback Chain (comma-separated for rate-limit hopping)</label>
+        <input id="cfg-fallbacks" placeholder="gemini-2.5-flash, groq:llama-3.3-70b-versatile, ollama:qwen2.5-coder:7b" />
+      </div>
+      <div class="field">
+        <label>Gemini API Key (optional override)</label>
+        <input id="cfg-gemini-key" type="password" placeholder="AIza..." />
+      </div>
+      <div class="field">
+        <label>Groq API Key (optional)</label>
+        <input id="cfg-groq-key" type="password" placeholder="gsk_..." />
+      </div>
+      <div class="field">
+        <label>OpenAI API Key (optional)</label>
+        <input id="cfg-openai-key" type="password" placeholder="sk-..." />
+      </div>
+      <div class="field">
+        <label>GitHub Personal Access Token (optional override)</label>
+        <input id="cfg-github-token" type="password" placeholder="github_pat_..." />
+      </div>
+      <div class="field">
+        <label>Default GitHub Repo (owner/repo)</label>
+        <input id="cfg-github-repo" placeholder="ritiksharma04/gitpilot-sandbox" />
+      </div>
+      <div class="modal-actions">
+        <button class="btn-ghost" type="button" onclick="clearAccountConfig()">Clear Saved Keys</button>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-ghost" type="button" onclick="closeModal()">Cancel</button>
+          <button class="send-btn" type="button" onclick="saveAccountConfig()">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "gitpilot_account_v1";
+    const SESSION_ID = "web_" + Math.random().toString(36).slice(2, 10);
+    const streamEl = document.getElementById("stream");
+    const streamWrap = document.getElementById("stream-wrap");
+    const inputEl = document.getElementById("prompt-input");
+    const sendBtn = document.getElementById("send-btn");
+    let serverHealth = {};
+
+    function loadAccountConfig() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); }
+      catch { return {}; }
+    }
+
+    function runtimePayload() {
+      const cfg = loadAccountConfig();
+      const out = {};
+      for (const k of ["gemini_model", "gemini_api_key", "groq_api_key", "openai_api_key", "github_token", "github_default_repo"]) {
+        if (cfg[k] && String(cfg[k]).trim()) out[k] = String(cfg[k]).trim();
+      }
+      if (cfg.fallback_models && cfg.fallback_models.length) out.fallback_models = cfg.fallback_models;
+      return Object.keys(out).length ? out : null;
+    }
+
+    function openModal() {
+      const cfg = loadAccountConfig();
+      document.getElementById("cfg-model").value = cfg.gemini_model || "";
+      document.getElementById("cfg-fallbacks").value = (cfg.fallback_models || []).join(", ");
+      document.getElementById("cfg-gemini-key").value = cfg.gemini_api_key || "";
+      document.getElementById("cfg-groq-key").value = cfg.groq_api_key || "";
+      document.getElementById("cfg-openai-key").value = cfg.openai_api_key || "";
+      document.getElementById("cfg-github-token").value = cfg.github_token || "";
+      document.getElementById("cfg-github-repo").value = cfg.github_default_repo || "";
+      document.getElementById("settings-modal").classList.add("open");
+    }
+
+    function closeModal() {
+      document.getElementById("settings-modal").classList.remove("open");
+    }
+
+    function saveAccountConfig() {
+      const fallbacks = document.getElementById("cfg-fallbacks").value
+        .split(",").map(s => s.trim()).filter(Boolean);
+      const cfg = {
+        gemini_model: document.getElementById("cfg-model").value.trim(),
+        fallback_models: fallbacks,
+        gemini_api_key: document.getElementById("cfg-gemini-key").value.trim(),
+        groq_api_key: document.getElementById("cfg-groq-key").value.trim(),
+        openai_api_key: document.getElementById("cfg-openai-key").value.trim(),
+        github_token: document.getElementById("cfg-github-token").value.trim(),
+        github_default_repo: document.getElementById("cfg-github-repo").value.trim(),
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+      closeModal();
+      syncHud();
+    }
+
+    function clearAccountConfig() {
+      localStorage.removeItem(STORAGE_KEY);
+      closeModal();
+      syncHud();
+    }
+
+    function syncHud() {
+      const cfg = loadAccountConfig();
+      const activeModel = cfg.gemini_model || serverHealth.model || "gemini-3.5-flash-lite";
+      document.getElementById("hud-model").textContent = activeModel;
+      const ghEl = document.getElementById("hud-github");
+      const ghOk = Boolean(cfg.github_token || serverHealth.github_configured);
+      ghEl.textContent = ghOk ? "GitHub: Connected" : "GitHub: Local Only";
+      ghEl.className = "pill " + (ghOk ? "ok" : "");
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+    }
+
+    function usePrompt(text) {
+      inputEl.value = text;
+      autoResize();
+      inputEl.focus();
+    }
+
+    function autoResize() {
+      inputEl.style.height = "auto";
+      inputEl.style.height = Math.min(inputEl.scrollHeight, 160) + "px";
+    }
+    inputEl.addEventListener("input", autoResize);
+    inputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        document.getElementById("chat-form").requestSubmit();
+      }
+    });
+
+    async function refreshSidebar() {
+      try {
+        const [hRes, pRes, rRes] = await Promise.all([
+          fetch("/api/health"), fetch("/api/projects"), fetch("/api/history?limit=10")
+        ]);
+        serverHealth = await hRes.json();
+        syncHud();
+
+        const pData = await pRes.json();
+        const projects = pData.projects || [];
+        document.getElementById("proj-count").textContent = projects.length;
+        document.getElementById("projects-list").innerHTML = projects.map(p => `
+          <div class="repo-card" onclick="usePrompt('Inspect ${esc(p.name)} and summarize its git status')">
+            <div class="repo-name">${esc(p.name)}</div>
+            <div class="repo-meta">
+              <span>${esc(p.branch || "no-git")}</span>
+              <span class="${p.dirty ? "dirty" : "clean"}">${p.is_git ? (p.dirty ? "dirty" : "clean") : "folder"}</span>
+            </div>
+          </div>
+        `).join("") || '<div class="repo-meta">No projects found.</div>';
+
+        const rData = await rRes.json();
+        const runs = rData.runs || [];
+        document.getElementById("run-count").textContent = runs.length;
+        document.getElementById("history-list").innerHTML = runs.map(r => `
+          <div class="repo-card" onclick="usePrompt(${JSON.stringify(r.user_prompt)})">
+            <div class="repo-name" style="font-size:12px; font-weight:500;">${esc(r.user_prompt.slice(0, 48))}</div>
+            <div class="repo-meta">
+              <span class="${r.status === "ok" ? "clean" : "dirty"}">${esc(r.status)}</span>
+              <span>${esc(r.model_used || "")}</span>
+              ${r.duration_ms ? `<span>${r.duration_ms}ms</span>` : ""}
+            </div>
+          </div>
+        `).join("") || '<div class="repo-meta">No runs yet.</div>';
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    function appendLogLine(logBox, html) {
+      const line = document.createElement("div");
+      line.className = "log-line";
+      line.innerHTML = html;
+      logBox.appendChild(line);
+      streamWrap.scrollTop = streamWrap.scrollHeight;
+    }
+
+    document.getElementById("chat-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const prompt = inputEl.value.trim();
+      if (!prompt) return;
+
+      const userBubble = document.createElement("div");
+      userBubble.className = "turn-user";
+      userBubble.textContent = prompt;
+      streamEl.appendChild(userBubble);
+
+      inputEl.value = "";
+      autoResize();
+      sendBtn.disabled = true;
+
+      const card = document.createElement("div");
+      card.className = "turn-assistant";
+      card.innerHTML = `
+        <div class="exec-log">
+          <div class="exec-head">
+            <span>Live Execution Trace</span>
+            <span class="exec-state"><span class="pulse" style="display:inline-block;margin:0 5px 0 0;"></span>running</span>
+          </div>
+          <div class="exec-lines"></div>
+        </div>
+        <div class="reply-body" style="color:var(--muted);">Waiting for agent...</div>
+        <div class="turn-footer" style="display:none;"></div>
+      `;
+      streamEl.appendChild(card);
+      streamWrap.scrollTop = streamWrap.scrollHeight;
+
+      const logLines = card.querySelector(".exec-lines");
+      const execState = card.querySelector(".exec-state");
+      const replyBody = card.querySelector(".reply-body");
+      const footer = card.querySelector(".turn-footer");
+
+      try {
+        const res = await fetch("/api/chat/stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt, session_id: SESSION_ID, runtime_config: runtimePayload() }),
+        });
+
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({ detail: res.statusText }));
+          throw new Error(errJson.detail || "Request failed");
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split("\n\n");
+          buffer = parts.pop() || "";
+
+          for (const chunk of parts) {
+            if (!chunk.startsWith("data: ")) continue;
+            const ev = JSON.parse(chunk.slice(6));
+
+            if (ev.type === "status") {
+              appendLogLine(logLines, `<span class="tag-agent">[router]</span> ${esc(ev.message)}`);
+            } else if (ev.type === "agent_transfer") {
+              appendLogLine(logLines, `<span class="tag-agent">[agent]</span> active: <strong>${esc(ev.agent)}</strong>`);
+            } else if (ev.type === "model_hop") {
+              appendLogLine(logLines, `<span class="tag-hop">[hop]</span> ${esc(ev.from)} &rarr; <strong>${esc(ev.to)}</strong> (${esc(ev.reason)})`);
+            } else if (ev.type === "tool_start") {
+              appendLogLine(logLines, `<span class="tag-tool">[tool &rarr;]</span> ${esc(ev.name)}(${esc(JSON.stringify(ev.args || {}))})`);
+            } else if (ev.type === "tool_done") {
+              appendLogLine(logLines, `<span class="tag-ok">[tool &check;]</span> ${esc(ev.name)} completed`);
+            } else if (ev.type === "reply") {
+              execState.innerHTML = `<span class="tag-ok">&check; complete</span>`;
+              replyBody.style.color = "var(--text)";
+              replyBody.textContent = ev.reply || "(empty reply)";
+              const hopCount = (ev.hops || []).length;
+              document.getElementById("hud-telemetry").textContent = `${hopCount} hop${hopCount === 1 ? "" : "s"} · ${ev.duration_ms || 0}ms`;
+              if (hopCount) document.getElementById("hud-telemetry").className = "pill hop";
+              else document.getElementById("hud-telemetry").className = "pill";
+
+              footer.style.display = "flex";
+              footer.innerHTML = `
+                <span>Model: <strong>${esc(ev.model_used || "")}</strong></span>
+                <span>Tools: <strong>${(ev.tool_calls || []).length}</strong></span>
+                <span>Hops: <strong>${hopCount}</strong></span>
+                <span>Time: <strong>${ev.duration_ms || 0}ms</strong></span>
+              `;
+            } else if (ev.type === "error") {
+              execState.innerHTML = `<span class="tag-err">&times; error</span>`;
+              replyBody.style.color = "var(--red)";
+              replyBody.textContent = ev.message || "Unknown error";
+            }
+          }
+        }
+      } catch (err) {
+        execState.innerHTML = `<span class="tag-err">&times; failed</span>`;
+        replyBody.style.color = "var(--red)";
+        replyBody.textContent = err.message;
+      } finally {
+        sendBtn.disabled = false;
+        refreshSidebar();
+      }
+    });
+
+    refreshSidebar();
+  </script>
+</body>
+</html>
