@@ -431,6 +431,10 @@
         <label>Default GitHub Repo (owner/repo)</label>
         <input id="cfg-github-repo" placeholder="ritiksharma04/gitpilot-sandbox" />
       </div>
+      <div class="field">
+        <label>Workspace Folders (comma-separated local paths)</label>
+        <input id="cfg-workspaces" placeholder="D:\personal-projects" />
+      </div>
       <div class="modal-actions">
         <button class="chrome-btn" type="button" onclick="clearAccountConfig()">Clear Keys</button>
         <div style="display:flex; gap:8px;">
@@ -542,7 +546,7 @@
     function runtimePayload() {
       const cfg = loadAccountConfig();
       const out = {};
-      for (const k of ["gemini_model", "gemini_api_key", "groq_api_key", "openai_api_key", "github_token", "github_default_repo"]) {
+      for (const k of ["gemini_model", "gemini_api_key", "groq_api_key", "openai_api_key", "github_token", "github_default_repo", "allowed_workspaces"]) {
         if (cfg[k] && String(cfg[k]).trim()) out[k] = String(cfg[k]).trim();
       }
       if (cfg.fallback_models && cfg.fallback_models.length) out.fallback_models = cfg.fallback_models;
@@ -558,6 +562,7 @@
       document.getElementById("cfg-openai-key").value = cfg.openai_api_key || "";
       document.getElementById("cfg-github-token").value = cfg.github_token || "";
       document.getElementById("cfg-github-repo").value = cfg.github_default_repo || "";
+      document.getElementById("cfg-workspaces").value = cfg.allowed_workspaces || "";
       document.getElementById("settings-modal").classList.add("open");
     }
 
@@ -573,15 +578,18 @@
         openai_api_key: document.getElementById("cfg-openai-key").value.trim(),
         github_token: document.getElementById("cfg-github-token").value.trim(),
         github_default_repo: document.getElementById("cfg-github-repo").value.trim(),
+        allowed_workspaces: document.getElementById("cfg-workspaces").value.trim(),
       }));
       closeModal();
       syncHud();
+      refreshSidebar();
     }
 
     function clearAccountConfig() {
       localStorage.removeItem(STORAGE_KEY);
       closeModal();
       syncHud();
+      refreshSidebar();
     }
 
     function syncHud() {
@@ -613,8 +621,10 @@
 
     async function refreshSidebar() {
       try {
+        const cfg = loadAccountConfig();
+        const wsQuery = cfg.allowed_workspaces ? `?workspaces=${encodeURIComponent(cfg.allowed_workspaces)}` : "";
         const [hRes, pRes, rRes] = await Promise.all([
-          fetch("/api/health"), fetch("/api/projects"), fetch("/api/history?limit=12")
+          fetch("/api/health"), fetch("/api/projects" + wsQuery), fetch("/api/history?limit=12")
         ]);
         serverHealth = await hRes.json();
         syncHud();

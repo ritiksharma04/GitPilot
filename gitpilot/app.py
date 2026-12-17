@@ -80,8 +80,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     @app.get("/api/projects")
-    async def list_projects() -> dict[str, Any]:
+    async def list_projects(workspaces: str = "") -> dict[str, Any]:
         # Direct tool call — zero LLM API tokens used!
+        if workspaces.strip():
+            custom_paths = [
+                Path(p.strip()).expanduser().resolve()
+                for p in workspaces.split(",")
+                if p.strip()
+            ]
+            valid = [p for p in custom_paths if p.exists() and p.is_dir()]
+            if valid:
+                custom_settings = resolved_settings.model_copy(update={"allowed_workspaces": valid})
+                custom_read = {fn.__name__: fn for fn in build_read_tools(custom_settings)}
+                return custom_read["list_local_projects"]()
         return read_tools["list_local_projects"]()
 
     @app.get("/api/history")

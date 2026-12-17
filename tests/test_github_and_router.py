@@ -182,3 +182,12 @@ class TestGitHubAndRouter(unittest.TestCase):
             resp = client.post("/api/chat/stream", json={"prompt": "hi", "session_id": "s1"})
         self.assertEqual(resp.status_code, 200)
         self.assertIn("All good", resp.text)
+
+        # Workspace override via UI settings
+        ws2 = self.root / "custom_ws"
+        (ws2 / "demo-repo").mkdir(parents=True)
+        r_ws = client.get(f"/api/projects?workspaces={ws2}")
+        self.assertEqual(r_ws.status_code, 200)
+        self.assertEqual([p["name"] for p in r_ws.json()["projects"]], ["demo-repo"])
+        overridden = GitPilotAgent(self.settings)._apply_overrides({"allowed_workspaces": str(ws2)})
+        self.assertEqual(overridden.allowed_workspaces, [ws2.resolve()])

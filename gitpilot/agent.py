@@ -7,6 +7,7 @@ import logging
 import time
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from google.adk.agents import Agent
@@ -86,6 +87,13 @@ class GitPilotAgent:
                 update[key] = val.strip()
         if isinstance(overrides.get("fallback_models"), list) and overrides["fallback_models"]:
             update["fallback_models"] = [str(m).strip() for m in overrides["fallback_models"] if str(m).strip()]
+        raw_ws = overrides.get("allowed_workspaces")
+        if raw_ws:
+            items = raw_ws if isinstance(raw_ws, list) else str(raw_ws).split(",")
+            ws_paths = [Path(str(p).strip()).expanduser().resolve() for p in items if str(p).strip()]
+            existing = [p for p in ws_paths if p.exists() and p.is_dir()]
+            if existing:
+                update["allowed_workspaces"] = existing
         return self.settings.model_copy(update=update) if update else self.settings
 
     def _build_runner(self, model_spec: str, active_settings: Settings) -> Runner:
