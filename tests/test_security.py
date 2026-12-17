@@ -1,5 +1,6 @@
 """Unit tests for code-enforced security guards."""
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -64,9 +65,14 @@ class TestSecurity(unittest.TestCase):
             ["python", "-m", "unittest", "discover"],
         )
         self.assertEqual(
-            parse_allowlisted_command(r"python -m py_compile gitpilot\app.py"),
-            ["python", "-m", "py_compile", r"gitpilot\app.py"],
+            parse_allowlisted_command("python -m py_compile gitpilot/app.py"),
+            ["python", "-m", "py_compile", "gitpilot/app.py"],
         )
+        if os.name == "nt":
+            self.assertEqual(
+                parse_allowlisted_command(r"python -m py_compile gitpilot\app.py"),
+                ["python", "-m", "py_compile", r"gitpilot\app.py"],
+            )
         for bad in ("rm -rf .", "pytest && whoami", "python -c 'print(1)'", "powershell"):
             with self.subTest(bad=bad):
                 with self.assertRaises(SecurityError):
